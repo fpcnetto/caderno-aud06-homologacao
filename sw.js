@@ -2,7 +2,7 @@
    Guarda o app no aparelho para abrir sem internet. Os dados de treino NÃO
    passam por aqui: ficam no localStorage do navegador.
    Ao publicar uma versão nova do index.html, troque o número do CACHE. */
-const CACHE = "cdf-v6";
+const CACHE = "cdf-v8";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png"];
 /* A rede pode ficar pendente sem rejeitar a conexão (inclusive no localhost).
    Após quatro segundos, liberar a navegação pela cópia já instalada. */

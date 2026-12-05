@@ -227,6 +227,14 @@
     background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:9px;
     font-variant-numeric:tabular-nums; padding:0 2px;
   }
+  /* AUD-08: confirmação explícita, sem usar sugestões como execução. */
+  .confirmar-serie{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font-size:12px}
+  table.series td:first-child, table.series th:first-child{width:46px}
+  table.series td:nth-child(2), table.series th:nth-child(2){width:62px}
+  table.series .confirmar-serie input, .confirmar-ativacao input{appearance:auto;accent-color:var(--accent);width:24px;height:24px;margin:0;flex:none}
+  .confirmar-ativacao{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;cursor:pointer}
+  .confirmar-todas{width:100%;margin-top:8px;min-height:44px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:9px;font:inherit;cursor:pointer}
+  .erro-registro{margin-top:8px;color:var(--stop);font-size:13px;line-height:1.4}
   .rirs{display:flex; gap:4px; padding-left:8px}
   .rirs button{
     flex:1 1 0; min-width:0; height:44px; border-radius:9px; border:1px solid var(--line);
@@ -1998,7 +2006,7 @@
     const h = serieDoDia(ex) || historico[ex.id];
     dl.appendChild(el("dt",null,"Última"));
     dl.appendChild(el("dd",null, h
-      ? (dataCurta(h.data)+" · "+(h.carga!=null? fmtNum(h.carga)+" "+(h.un || ex.un)+" · ":"")+h.series+"×"+h.reps+(h.rir?" · RIR "+h.rir:""))
+      ? (dataCurta(h.data)+" · "+(h.carga!=null? fmtNum(h.carga)+" "+(h.un || ex.un)+" · ":(porSegundo(ex)?"":(h.un || ex.un)==="peso do corpo"?"peso do corpo · ":"carga não informada · "))+h.series+"×"+h.reps+(h.rir?" · RIR "+h.rir:""))
       : refTexto(ex)));
     dl.appendChild(el("dt",null,"Faixa"));
     dl.appendChild(el("dd",null, ex.tipo==="aquecimento" ? "2 × 15, carga leve" : ex.min+" a "+ex.max+(porSegundo(ex)?" segundos":" repetições")));
@@ -2023,7 +2031,7 @@
       const dC = el("div"); dC.appendChild(el("span",null,"Carga · "+ex.un));
       const iC = el("input"); iC.type="text"; iC.inputMode="decimal"; iC.id="ativa-carga-"+ex.id;
       const sugerida = alvo.carga != null ? arredonda(alvo.carga*0.5, ex.un) : null;
-      iC.value = (reg && reg.ativacao && reg.ativacao.carga != null) ? fmtNum(reg.ativacao.carga)
+      iC.value = reg ? (reg.ativacao && reg.ativacao.carga != null ? fmtNum(reg.ativacao.carga) : "")
                : (sugerida != null ? fmtNum(sugerida) : "");
       iC.placeholder = "metade";
       dC.appendChild(iC);
@@ -2033,11 +2041,17 @@
       dR.appendChild(iR);
       duo.appendChild(dC); duo.appendChild(dR);
       bloco.appendChild(duo);
+      const la = el("label","confirmar-ativacao");
+      const ca = el("input"); ca.type="checkbox"; ca.id="ativa-feita-"+ex.id;
+      ca.checked = !!(reg && reg.confirmacao === 1 && reg.ativacao);
+      la.appendChild(ca); la.appendChild(document.createTextNode("Ativação realizada"));
+      bloco.appendChild(la);
       body.appendChild(bloco);
     }
 
     /* carga */
-    const nSer = alvo.series;
+    const nSer = Math.max(alvo.series, ...((reg && reg.linhas)||[]).map(function(l,i){ return Number(l.serie)||i+1; }));
+    const linhaRegistrada = function(n){ return reg && Array.isArray(reg.linhas) ? reg.linhas.find(function(l,i){ return Number(l.serie || i+1) === n; }) : null; };
     const fCarga = el("div","field");
     const lab = el("label", null, "Carga · "+ex.un);
     lab.setAttribute("for","carga-"+ex.id);
@@ -2045,7 +2059,7 @@
     const st = el("div","stepper");
     const menos = el("button",null,"−"); menos.type="button"; menos.setAttribute("aria-label","Diminuir carga");
     const inp = el("input"); inp.type="text"; inp.inputMode="decimal"; inp.id="carga-"+ex.id;
-    inp.value = (reg && reg.carga!=null) ? fmtNum(reg.carga) : (alvo.carga!=null ? fmtNum(alvo.carga) : "");
+    inp.value = reg ? (reg.carga!=null ? fmtNum(reg.carga) : "") : (alvo.carga!=null ? fmtNum(alvo.carga) : "");
     inp.placeholder = ex.un === "peso do corpo" ? "peso do corpo" : "carga";
     const mais = el("button",null,"+"); mais.type="button"; mais.setAttribute("aria-label","Aumentar carga");
     const passo = function(){ const v = parseFloat(String(inp.value).replace(",",".")); return isFinite(v) ? degrau(v, ex.un) : (String(ex.un||"").indexOf("placa") >= 0 ? 1 : 0.5); };
@@ -2069,17 +2083,24 @@
     /* séries */
     const tb = el("table","series");
     const thead = el("thead"); const trh = el("tr");
-    ["", porSegundo(ex) ? "Seg." : "Reps", "RIR"].forEach(function(t){ trh.appendChild(el("th",null,t)); });
+    ["Feita", porSegundo(ex) ? "Seg." : "Reps", "RIR"].forEach(function(t){ trh.appendChild(el("th",null,t)); });
     thead.appendChild(trh); tb.appendChild(thead);
     const tbody = el("tbody");
     for(let s=1; s<=nSer; s++){
       const tr = el("tr");
-      tr.appendChild(el("td",null, s+"ª"));
+      tr.dataset.serie = String(s);
+      const anterior = linhaRegistrada(s);
+      const tdF = el("td");
+      const lf = el("label","confirmar-serie",s+"ª");
+      const cf = el("input"); cf.type="checkbox"; cf.className="serie-feita";
+      cf.setAttribute("aria-label","Série "+s+" realizada");
+      cf.checked = !!(anterior && reg && reg.confirmacao === 1);
+      lf.appendChild(cf); tdF.appendChild(lf); tr.appendChild(tdF);
       const tdR = el("td");
       const ri = el("input"); ri.type="text"; ri.inputMode="numeric";
       ri.id = "reps-"+ex.id+"-"+s;
       ri.setAttribute("aria-label", s+"ª série, repetições");
-      ri.value = (reg && reg.linhas && reg.linhas[s-1]) ? reg.linhas[s-1].reps : alvo.reps;
+      ri.value = anterior ? anterior.reps : alvo.reps;
       tdR.appendChild(ri); tr.appendChild(tdR);
       const tdV = el("td");
       if(ex.tipo === "aquecimento"){
@@ -2089,7 +2110,7 @@
         RIR_OPCOES.forEach(function(v){
           const b = el("button",null,v); b.type="button";
           b.setAttribute("aria-label","RIR "+v+" na série "+s);
-          const atualRir = (reg && reg.linhas && reg.linhas[s-1]) ? reg.linhas[s-1].rir : null;
+          const atualRir = anterior ? anterior.rir : null;
           b.setAttribute("aria-pressed", String(atualRir===v));
           b.addEventListener("click", function(){
             wrap.querySelectorAll("button").forEach(function(o){ o.setAttribute("aria-pressed","false"); });
@@ -2104,6 +2125,15 @@
     }
     tb.appendChild(tbody);
     body.appendChild(tb);
+    const todas = el("button","confirmar-todas"); todas.type="button";
+    const caixas = Array.from(tbody.querySelectorAll(".serie-feita"));
+    function textoTodas(){ todas.textContent = caixas.every(function(c){return c.checked;}) ? "Desmarcar todas as séries" : "Confirmar todas as séries realizadas"; }
+    caixas.forEach(function(c){c.addEventListener("change",textoTodas);});
+    todas.addEventListener("click",function(){ const marcar = !caixas.every(function(c){return c.checked;}); caixas.forEach(function(c){c.checked=marcar;}); textoTodas(); });
+    textoTodas(); body.appendChild(todas);
+    body.appendChild(el("div","dica","Os valores sugeridos só entram no histórico quando a série é confirmada. Marque apenas o que executou."));
+    if(reg && reg.status === "feito" && reg.confirmacao !== 1)
+      body.appendChild(el("div","nota risk","Registro anterior à confirmação por série. Se editar, confira e marque as séries realmente realizadas antes de concluir."));
 
     const fObs = el("div","obs");
     const labO = el("label", null, "Observação desta execução");
@@ -2123,6 +2153,7 @@
     nao.addEventListener("click", function(){ naoExecutado(ex); });
     acts.appendChild(ok); acts.appendChild(nao);
     body.appendChild(acts);
+    const erro = el("div","erro-registro"); erro.setAttribute("role","alert"); erro.hidden=true; body.appendChild(erro);
 
     card.appendChild(body);
     return card;
@@ -2140,7 +2171,7 @@
   }
 
   function resumoRegistro(ex, reg){
-    if(!reg.linhas || !reg.linhas.length) return "registrado";
+    if(!reg.linhas || !reg.linhas.length) return reg.ativacao ? "Somente ativação · "+reg.ativacao.reps+" reps" : "registrado";
     const reps = reg.linhas.map(function(l){ return l.reps; });
     const iguais = reps.every(function(r){ return r===reps[0]; });
     const rir = reg.linhas.map(function(l){ return l.rir; }).filter(Boolean);
@@ -2160,30 +2191,42 @@
     if(scroll && card.scrollIntoView) card.scrollIntoView({behavior:"smooth", block:"start"});
   }
 
+  /* Campo vazio é desconhecido; zero explícito é válido. Não interpretar
+     parcialmente números nem tratar ausência de carga como peso corporal. */
+  function cargaConfirmada(valor){
+    const t = String(valor == null ? "" : valor).trim().replace(",",".");
+    if(!t) return null;
+    if(!/^\d+(?:\.\d+)?$/.test(t) || !Number.isFinite(Number(t))) throw new Error("Informe uma carga numérica não negativa ou deixe em branco se desconhecida.");
+    return Number(t);
+  }
+  function repsConfirmadas(valor){
+    const t = String(valor == null ? "" : valor).trim();
+    if(!/^\d+$/.test(t) || Number(t)<1 || Number(t)>1000) throw new Error("Cada série confirmada precisa de repetições/segundos inteiros entre 1 e 1000.");
+    return t;
+  }
   function concluir(ex, card){
-    const carga = parseFloat(String((document.getElementById("carga-"+ex.id)||{}).value||"").replace(",","."));
+    const aviso = card.querySelector(".erro-registro");
+    aviso.hidden = true;
     const linhas = [];
-    card.querySelectorAll("tbody tr").forEach(function(tr){
-      const inp = tr.querySelector("input");
-      const pressed = tr.querySelector('.rirs button[aria-pressed="true"]');
-      linhas.push({ reps: (inp.value||"").trim(), rir: pressed ? pressed.textContent : "" });
-    });
-    const iAC = document.getElementById("ativa-carga-"+ex.id);
-    const iAR = document.getElementById("ativa-reps-"+ex.id);
-    let ativacao = null;
-    if(iAC || iAR){
-      const ac = parseFloat(String((iAC||{}).value||"").replace(",","."));
-      const ar = String((iAR||{}).value||"").trim();
-      if(ar) ativacao = { carga: isFinite(ac) ? ac : null, reps: ar };
-    }
+    let ativacao = null, carga = null;
+    try{
+      card.querySelectorAll("tbody tr").forEach(function(tr){
+        if(!tr.querySelector(".serie-feita").checked) return;
+        const inp = tr.querySelector('input[id^="reps-"]');
+        const pressed = tr.querySelector('.rirs button[aria-pressed="true"]');
+        linhas.push({ serie:Number(tr.dataset.serie), reps:repsConfirmadas(inp.value), rir:pressed ? pressed.textContent : "" });
+      });
+      if(linhas.length) carga = cargaConfirmada(document.getElementById("carga-"+ex.id).value);
+      const ca = document.getElementById("ativa-feita-"+ex.id);
+      if(ca && ca.checked){
+        ativacao = { carga:cargaConfirmada(document.getElementById("ativa-carga-"+ex.id).value), reps:repsConfirmadas(document.getElementById("ativa-reps-"+ex.id).value) };
+      }
+      if(!linhas.length && !ativacao) throw new Error("Confirme ao menos uma série realizada ou escolha Não executado.");
+    }catch(e){ aviso.textContent=e.message; aviso.hidden=false; return; }
     const ta = document.getElementById("obs-"+ex.id);
     registro[ex.id] = {
-      status: "feito",
-      carga: isFinite(carga) ? carga : null,
-      un: ex.un,
-      linhas: linhas,
-      ativacao: ativacao,
-      obs: ta ? String(ta.value||"").trim() : ""
+      status:"feito", confirmacao:1, carga:carga, un:ex.un, linhas:linhas, ativacao:ativacao,
+      obs:ta ? String(ta.value||"").trim() : ""
     };
     salvarLocal();
     redesenhar();
@@ -2357,18 +2400,19 @@
         return;
       }
       if(ex.tipo === "aquecimento"){
-        const l = reg.linhas[0] || {};
-        out.push([dataBR, atual.letra+" "+atual.nome, grupoDe(ex), ex.n, "", "aquecimento",
-          reg.carga!=null?fmtNum(reg.carga):"", ex.un, l.reps||"", "", obs]);
+        (reg.linhas || []).forEach(function(l,i){
+          out.push([dataBR, atual.letra+" "+atual.nome, grupoDe(ex), ex.n, String(l.serie || i+1), "aquecimento",
+            reg.carga!=null?fmtNum(reg.carga):"", reg.un || ex.un, l.reps||"", "", i===0 ? obs : ""]);
+        });
         return;
       }
       if(reg.ativacao && reg.ativacao.reps){
         out.push([dataBR, atual.letra+" "+atual.nome, grupoDe(ex), ex.n, "0", "ativação",
-          reg.ativacao.carga!=null?fmtNum(reg.ativacao.carga):"", ex.un, reg.ativacao.reps, "", ""]);
+          reg.ativacao.carga!=null?fmtNum(reg.ativacao.carga):"", reg.un || ex.un, reg.ativacao.reps, "", reg.linhas.length ? "" : obs]);
       }
       reg.linhas.forEach(function(l, i){
-        out.push([dataBR, atual.letra+" "+atual.nome, grupoDe(ex), ex.n, String(i+1), "trabalho",
-          reg.carga!=null?fmtNum(reg.carga):"", ex.un, l.reps||"", l.rir||"", i===0 ? obs : ""]);
+        out.push([dataBR, atual.letra+" "+atual.nome, grupoDe(ex), ex.n, String(l.serie || i+1), "trabalho",
+          reg.carga!=null?fmtNum(reg.carga):"", reg.un || ex.un, l.reps||"", l.rir||"", i===0 ? obs : ""]);
       });
     });
     return out;
@@ -2410,11 +2454,85 @@
       return navigator.locks.request("cdf:historico", { mode:"exclusive" }, operacao);
     return operacao();
   }
-  function gravarLocal(id, doc){
-    const v = lerLocais().filter(function(x){ return x.id !== id; });
-    v.push(Object.assign({ id: id }, doc));
-    v.sort(function(a, b){ return String(a.data).localeCompare(String(b.data)); });
+  /* NC-08: a versão anterior fica no próprio registro, na mesma escrita
+     atômica do histórico. Revisões não são novas sessões nem séries ativas. */
+  function semRevisoes(doc){
+    const copia = Object.assign({}, doc); delete copia.revisoes; return copia;
+  }
+  function jsonCanonico(v){
+    if(Array.isArray(v)) return "[" + v.map(jsonCanonico).join(",") + "]";
+    if(v && typeof v === "object") return "{" + Object.keys(v).sort().map(function(k){
+      return JSON.stringify(k) + ":" + jsonCanonico(v[k]);
+    }).join(",") + "}";
+    return JSON.stringify(v);
+  }
+  function conteudoSessao(doc){
+    const copia = semRevisoes(doc); delete copia.gravadoEm; return jsonCanonico(copia);
+  }
+  function iguaisSessao(a,b){ return conteudoSessao(a) === conteudoSessao(b); }
+  function historicoParaGravacao(){
+    const raw = localStorage.getItem("cdf:execucoes");
+    if(raw === null){
+      if(localStorage.getItem("cdf:semeado")) throw new Error("Histórico ausente; confira o backup antes de gravar.");
+      return SEED_EXECUCOES.slice();
+    }
+    const lista = JSON.parse(raw);
+    if(!Array.isArray(lista)) throw new Error("Histórico inválido; nenhuma gravação realizada.");
+    return lista;
+  }
+  function comRevisao(anterior, novo){
+    const copia = semRevisoes(novo);
+    const revisoes = [], vistos = new Set();
+    function incluir(r){
+      const plano = semRevisoes(r), chave = jsonCanonico(plano);
+      if(!vistos.has(chave)){ vistos.add(chave); revisoes.push(plano); }
+    }
+    (anterior.revisoes || []).forEach(incluir);
+    (novo.revisoes || []).forEach(incluir);
+    if(!iguaisSessao(anterior, novo)) incluir(anterior);
+    if(revisoes.length) copia.revisoes = revisoes;
+    return copia;
+  }
+  function gravarNaLista(lista, doc){
+    const v = lista.filter(function(x){ return x.id !== doc.id; });
+    v.push(doc); v.sort(function(a,b){ return String(a.data).localeCompare(String(b.data)); });
     gravarExecucoesLocalVerificado(v);
+  }
+  function descricaoRevisao(doc){
+    return (doc.linhas || []).map(function(l){
+      return [l.exercicio, l.tipo, "série " + (l.serie || "—"),
+        l.carga === "" || l.carga == null ? "carga não informada" : l.carga + " " + l.un,
+        "reps " + (l.reps || "—"), "RIR " + (l.rir === "" || l.rir == null ? "—" : l.rir),
+        l.obs ? "obs: " + l.obs : ""].filter(Boolean).join(" · ");
+    }).join("\n");
+  }
+  function pedirRevisao(anterior, novo){
+    return window.confirm("Já existe uma execução da ficha " + novo.sessao + " em " + isoParaBR(novo.data) +
+      ". A versão anterior será arquivada.\n\nANTES (" + anterior.linhas.length + " linhas):\n" + descricaoRevisao(anterior) +
+      "\n\nDEPOIS (" + novo.linhas.length + " linhas):\n" + descricaoRevisao(novo) +
+      "\n\nConfirma a revisão desta sessão? Cancelar mantém o registro anterior.");
+  }
+  async function salvarLocalComRevisao(id, doc, confirmar, esperado){
+    const novo = Object.assign({}, doc, {id:id});
+    const etapa = await comTravaHistorico(function(){
+      const lista = historicoParaGravacao(), atual = lista.find(function(x){ return x.id === id; });
+      if(esperado !== undefined && (!atual || jsonCanonico(atual) !== esperado)) return {status:"conflito"};
+      if(!atual){ gravarNaLista(lista, novo); return {status:"novo"}; }
+      if(iguaisSessao(atual, novo)) return {status:"identico"};
+      if(!(typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function"))
+        return {status:"semtrava"};
+      return {status:"confirmar", anterior:atual, versao:jsonCanonico(atual)};
+    });
+    if(etapa.status !== "confirmar") return etapa;
+    /* Não manter a trava durante a decisão humana. Revalidar a versão exata
+       ao retomá-la, inclusive o arquivo de revisões, antes de escrever. */
+    if(!await confirmar(etapa.anterior, novo)) return {status:"cancelado"};
+    return comTravaHistorico(function(){
+      const lista = historicoParaGravacao(), atual = lista.find(function(x){ return x.id === id; });
+      if(!atual || jsonCanonico(atual) !== etapa.versao) return {status:"conflito"};
+      gravarNaLista(lista, comRevisao(atual, Object.assign({}, novo, {gravadoEm:new Date().toISOString()})));
+      return {status:"revisado"};
+    });
   }
   /* CORREÇÃO DE UNIDADE NA LEITURA. Registro anotado antes de uma mudança de
      convenção (placas contra "de resistência", kg de cada lado contra as duas
@@ -2451,14 +2569,15 @@
     return lerLocais().map(normalizarExecucao);
   }
   async function salvarExecucao(id, doc){
-    if(modo === "claude" && db){ await db.doc("execucoes/"+id).set(doc); }
-    await comTravaHistorico(function(){ gravarLocal(id, doc); });
+    if(modo === "claude" && db) throw new Error("Revisão segura não disponível no modo nuvem; use o aplicativo local.");
+    return salvarLocalComRevisao(id, doc, pedirRevisao);
   }
 
   async function gravarNoCaderno(){
     try{
       const linhas = linhasDoLog();
-      await salvarExecucao(hojeISO+"__"+atual.id, {
+      const id = hojeISO+"__"+atual.id;
+      const resultado = await salvarExecucao(id, {
         data: hojeISO,
         sessao: atual.id,
         nome: atual.nome,
@@ -2472,9 +2591,10 @@
           return o;
         })
       });
-      return { ok:true, id: hojeISO+"__"+atual.id };
+      const status = resultado.status;
+      return { ok:["novo","revisado","identico"].includes(status), id:id, status:status };
     }catch(e){
-      return { ok:false, motivo: (e && e.code) ? e.code : "falha ao gravar" };
+      return { ok:false, motivo: (e && (e.message || e.code)) || "falha ao gravar" };
     }
   }
 
@@ -2482,6 +2602,8 @@
     try{
       const docs = await listarExecucoes();
       const h = {}, hu = {};
+      const nomesTrabalho = new Set();
+      let sessoesSemana = 0;
       ultimaExec = {};
       const [semIni, semFim] = semanaCorrente();
       feitasNaSemana = {};
@@ -2493,12 +2615,13 @@
       docs.forEach(function(b){
         b = b || {};
         if(!Array.isArray(b.linhas)) return;
+        b.linhas.forEach(function(l){ if(l && l.tipo === "trabalho" && typeof l.exercicio === "string" && l.exercicio.trim()) nomesTrabalho.add(l.exercicio.trim()); });
         if(typeof b.data === "string"){
           const pd = b.data.split("-");
           const dd = new Date(Number(pd[0]), Number(pd[1])-1, Number(pd[2]));
           const temTrabalho = b.linhas.some(function(l){ return l.tipo === "trabalho"; });
           const conhecida = S.some(function(sx){ return sx.id === b.sessao; });
-          if(temTrabalho && conhecida && dd >= semIni && dd <= semFim) feitasNaSemana[b.sessao] = dataCurta(b.data);
+          if(temTrabalho && conhecida && dd >= semIni && dd <= semFim){ feitasNaSemana[b.sessao] = dataCurta(b.data); sessoesSemana++; }
         }
         const recuo = emRecuo(b.data);
         TODOS.forEach(function(ex){
@@ -2507,7 +2630,7 @@
           if(!suas.length) return;
           if(typeof b.data === "string" && (!ultimaExec[ex.id] || b.data > ultimaExec[ex.id])) ultimaExec[ex.id] = b.data;
           const ultima = suas[suas.length-1];
-          const carga = ultima.carga ? parseFloat(String(ultima.carga).replace(",",".")) : null;
+          const carga = ultima.carga == null || String(ultima.carga).trim() === "" ? null : parseFloat(String(ultima.carga).replace(",","."));
           const unM = (ultima.un && UNIDADES.indexOf(String(ultima.un)) >= 0) ? String(ultima.un) : ex.un;
           /* RECUO DELIBERADO NÃO VIRA BASE. Registro feito em janela de recuo e
              ABAIXO da base é ignorado como régua; acima dela, vale. A base de
@@ -2543,10 +2666,10 @@
       if(atual){ const sb = S.find(function(x){ return x.id === atual.id; }); if(sb) atual = montarAtual(sb); }
       renderPicker();
       if(atual){ renderCabecalho(); renderLista(); }
-      const nf = Object.keys(feitasNaSemana).length;
+      const nf = sessoesSemana;
       $("status").textContent = (modo === "claude" ? "Caderno conectado ao claude.ai · " : "Dados neste aparelho · faça backup em Ajustes · ")
-        + Object.keys(h).length+" exercícios com histórico · "
-        + (nf ? nf+" sessão"+(nf>1?"ões":"")+" registrada"+(nf>1?"s":"")+" nesta semana." : "nenhuma sessão registrada nesta semana.")
+        + nomesTrabalho.size+(nomesTrabalho.size===1 ? " exercício com histórico de trabalho · " : " exercícios com histórico de trabalho · ")
+        + (nf ? nf+(nf===1?" sessão registrada":" sessões registradas")+" nesta semana." : "nenhuma sessão registrada nesta semana.")
         + (programaDefasado() ? " O arquivo traz programa mais novo: Ajustes > Programa." : "")
         + ((typeof navigator !== "undefined" && navigator.locks && typeof navigator.locks.request === "function")
           ? "" : " Atenção: sem proteção multiabas neste navegador; use apenas uma janela do Caderno.");
@@ -2614,8 +2737,24 @@
     c.appendChild(btn);
   }
 
+  let encerrando = false;
   async function encerrar(){
+    if(encerrando) return;
+    encerrando = true;
+    try{ await encerrarInterno(); } finally { encerrando = false; }
+  }
+  async function encerrarInterno(){
     const c = $("fim-inner"); c.textContent = "";
+    if(!linhasDoLog().length){
+      c.appendChild(el("h2",null,"Nenhuma série ou exercício registrado"));
+      c.appendChild(el("p",null,"Conclua uma execução confirmada ou marque um exercício como não executado. Nenhum histórico foi alterado."));
+      c.appendChild(botao("Fechar","",function(){fecharSheet("sheet-fim");})); abrirSheet("sheet-fim"); return;
+    }
+    if(atual.ex.some(function(e){const r=registro[e.id]; return r && r.status === "feito" && r.confirmacao !== 1;})){
+      c.appendChild(el("h2",null,"Rascunho anterior à confirmação por série"));
+      c.appendChild(el("p",null,"Revise os exercícios já concluídos neste rascunho e confirme suas séries antes de encerrar. O histórico já gravado não foi alterado."));
+      c.appendChild(botao("Fechar","",function(){fecharSheet("sheet-fim");})); abrirSheet("sheet-fim"); return;
+    }
     c.appendChild(el("h2",null,"Sessão de "+DIAS[new Date().getDay()]+", "+dataCurta(hojeISO)));
 
     const feitos = atual.ex.filter(function(e){ return registro[e.id] && registro[e.id].status==="feito"; });
@@ -2638,13 +2777,15 @@
 
     abrirSheet("sheet-fim");
     const r = await gravarNoCaderno();
-    st.textContent = r.ok
-      ? (modo === "claude" ? "Gravado no caderno do claude.ai." : "Gravado neste aparelho.")
-      : "Não deu para gravar agora ("+r.motivo+"). Copie o bloco abaixo e guarde.";
+    const estados = { novo:"Gravado neste aparelho.", revisado:"Revisão gravada. A versão anterior foi preservada.",
+      identico:"Registro idêntico: nenhuma alteração realizada.", cancelado:"Revisão cancelada. Registro anterior preservado.",
+      conflito:"O histórico mudou em outra aba. Nenhuma revisão gravada. Confira os dados e tente novamente.",
+      semtrava:"Revisão bloqueada: este navegador não oferece a trava necessária. Use um navegador compatível." };
+    st.textContent = estados[r.status] || ("Não deu para gravar agora ("+r.motivo+"). Copie o bloco abaixo e guarde.");
     if(r.ok) carregarHistorico();
 
     /* Backup em .md a cada sessão encerrada (fora do claude.ai, que bloqueia downloads). */
-    if(r.ok && podeBaixar()){
+    if(r.ok && r.status !== "identico" && podeBaixar()){
       const stB = el("p"); stB.style.cssText = "margin:10px 0 0;font-size:13.5px;font-weight:600";
       stB.textContent = "Gerando o backup…";
       const caixaB = el("div","btns");
@@ -2652,7 +2793,7 @@
       await exportarMd(r.id, stB, caixaB);
     }
 
-    c.appendChild(el("h3",null,"Linhas prontas para colar numa planilha"));
+    c.appendChild(el("h3",null,r.ok ? "Linhas prontas para colar numa planilha" : "Rascunho não gravado — não utilizar como histórico"));
     const pre = el("pre","log");
     const linhas = linhasDoLog();
     pre.textContent = linhas.length
@@ -2728,6 +2869,7 @@
     [
       ["Programa", "Ver e editar fichas, exercícios, datas e regras em JSON. Serve para editar à mão ou levar a qualquer IA.", telaPrograma],
       ["Backup", "Exportar ou importar todo o histórico. É assim que os dados passam de um aparelho para outro.", telaBackup],
+      ["Revisões de sessões", "Consultar e restaurar versões anteriores sem perder a versão vigente.", telaRevisoes],
       ["Planilha (CSV)", "Todas as séries registradas, uma por linha, para Excel, Google Sheets ou IA.", telaCSV]
     ].forEach(function(it){
       const b = el("button","menu-item"); b.type = "button";
@@ -2738,6 +2880,40 @@
     const fechar = el("button","close","Fechar"); fechar.type = "button";
     fechar.addEventListener("click", function(){ fecharSheet("sheet-ajustes"); });
     c.appendChild(fechar);
+  }
+
+  function telaRevisoes(){
+    const c = $("ajustes-inner"); c.textContent = "";
+    c.appendChild(el("h2",null,"Revisões de sessões"));
+    c.appendChild(el("p","note","Versões anteriores não contam como treinos adicionais. Restaurar uma versão exige confirmação e arquiva a versão vigente. Os rascunhos do dia não são alterados; revise-os antes de encerrar novamente."));
+    c.appendChild(voltarBtn());
+    if(modo !== "local"){ msg(c,"Disponível apenas no aplicativo local.","err"); return; }
+    try{
+      const docs = historicoParaGravacao().filter(function(d){return Array.isArray(d.revisoes) && d.revisoes.length;});
+      if(!docs.length) c.appendChild(el("p","note","Nenhuma revisão arquivada."));
+      docs.forEach(function(d){
+        c.appendChild(el("h3",null,isoParaBR(d.data)+" · "+d.sessao+" · "+d.nome));
+        d.revisoes.slice().reverse().forEach(function(v){
+          c.appendChild(el("p","note","Versão de " + (v.gravadoEm || "data de gravação não informada")));
+          c.appendChild(el("pre","log",descricaoRevisao(v)));
+          const btn = botao("Restaurar esta versão","ghost",async function(){
+            btn.disabled = true;
+            try{
+              const r = await salvarLocalComRevisao(d.id,semRevisoes(v),pedirRevisao,jsonCanonico(d));
+              if(r.status === "revisado"){
+                telaRevisoes(); carregarHistorico();
+                const painel = $("ajustes-inner");
+                msg(painel,"Versão restaurada; a versão anterior continua arquivada. Confira os rascunhos do dia antes de encerrar novamente.","ok");
+                const st = el("p","note","Gerando backup…"), caixa = el("div","btns");
+                painel.appendChild(st); painel.appendChild(caixa);
+                await exportarMd(d.id, st, caixa);
+              }else msg(c, r.status === "cancelado" ? "Restauração cancelada." : r.status === "identico" ? "Versão já vigente." : "Restauração bloqueada. Atualize a lista e confira a disponibilidade de Web Locks.","note");
+            }catch(e){ msg(c,"Não foi possível concluir a operação: "+e.message,"err"); }
+            finally { btn.disabled=false; }
+          }); c.appendChild(btn);
+        });
+      });
+    }catch(e){ msg(c,"Não foi possível ler as revisões: "+e.message,"err"); }
   }
 
   function voltarBtn(){ return botao("Voltar", "ghost", telaAjustes); }
@@ -2815,7 +2991,7 @@
     const un = unidadeAtual(trab[0].exercicio, trab[0].un);
     const seg = /segundo/.test(un);
     return {
-      carga: unicas.length ? unicas.join(" / ") + (un ? " " + un : "") : (seg ? "" : "peso do corpo"),
+      carga: unicas.length ? unicas.join(" / ") + (un ? " " + un : "") + (cargas.includes("") ? " / não informada" : "") : (seg ? "" : un === "peso do corpo" ? "peso do corpo" : "não informada"),
       reps: trab.map(function(l){ return (l.reps || "?") + (seg ? " s" : ""); }).join(" / "),
       rir: trab.map(function(l){ return l.rir === "" || l.rir == null ? "?" : l.rir; }).join(" / "),
       obs: ls.map(function(l){ return l.obs; }).filter(Boolean).join("; ")
@@ -2886,6 +3062,14 @@
       }).filter(Boolean)));
     });
 
+    const revisados = ex.filter(function(e){ return Array.isArray(e.revisoes) && e.revisoes.length; });
+    if(revisados.length){
+      L.push("## Versões anteriores arquivadas (não contabilizadas)", "");
+      revisados.forEach(function(e){ e.revisoes.forEach(function(v){
+        L.push("### " + isoParaBR(e.data) + " · " + e.sessao + " · versão de " + (v.gravadoEm || "data não informada"), "");
+        L.push(tabela(["Exercício","Tipo","Série","Carga","Unidade","Reps","RIR","Observação"], v.linhas.map(function(l){ return [l.exercicio,l.tipo,l.serie,l.carga,l.un,l.reps,l.rir,l.obs]; })));
+      }); });
+    }
     L.push("## Dados para restauração", "");
     L.push("<!-- cdf-backup inicio fnv1a=" + assinatura + " execucoes=" + ex.length + " caracteres=" + json.length + " -->");
     L.push("```json", json, "```");
@@ -3098,6 +3282,16 @@
             if(!isFinite(rir) || rir < 0 || rir > 100) falhas.push(r + " com RIR inválido");
           }
         });
+        if(ex.revisoes !== undefined && (!Array.isArray(ex.revisoes) || ex.revisoes.some(function(v){
+          return !v || typeof v !== "object" || Array.isArray(v) || v.revisoes !== undefined ||
+            v.id !== id || v.data !== ex.data || v.sessao !== ex.sessao || !Array.isArray(v.linhas) || !v.linhas.length ||
+            v.linhas.some(function(l){ return !l || typeof l !== "object" || typeof l.exercicio !== "string" ||
+              !l.exercicio.trim() || !["trabalho","ativação","aquecimento","não executado"].includes(l.tipo) ||
+              typeof l.ficha !== "string" || !l.ficha.trim() || typeof l.un !== "string" || !l.un.trim() ||
+              (l.carga != null && !["string","number"].includes(typeof l.carga)) ||
+              (l.reps != null && l.reps !== "" && (!isFinite(Number(String(l.reps).replace(",","."))) || Number(String(l.reps).replace(",",".")) < 0 || Number(String(l.reps).replace(",",".")) > 1000)) ||
+              (l.rir != null && l.rir !== "" && (!isFinite(Number(String(l.rir).replace(",","."))) || Number(String(l.rir).replace(",",".")) < 0 || Number(String(l.rir).replace(",",".")) > 100)); });
+        }))) falhas.push(pos + " com versões arquivadas inválidas");
         preparados.push(Object.assign({ id:id }, ex, { id:id }));
       });
       if(falhas.length){
@@ -3115,7 +3309,7 @@
       }
       let atuais, baseAnterior, progAnterior, dataProgAnterior;
       try{
-        atuais = lerLocais(); /* sem normalização: não reescrever linhas históricas */
+        atuais = historicoParaGravacao(); /* sem normalização: não reescrever linhas históricas */
         baseAnterior = localStorage.getItem("cdf:execucoes");
         progAnterior = localStorage.getItem("cdf:programa");
         dataProgAnterior = localStorage.getItem("cdf:programaSalvoEm");
@@ -3129,9 +3323,10 @@
         if(loc && loc.gravadoEm && (!ex.gravadoEm || String(ex.gravadoEm) < String(loc.gravadoEm))){ mant++; return; }
         if(loc && JSON.stringify(loc) === JSON.stringify(ex)){ iguais++; return; }
         if(loc) substituir.push(ex.id);
-        importar.push(ex);
+        importar.push(loc ? comRevisao(loc, ex) : ex);
       });
       if(substituir.length){
+        if(!(navigator.locks && typeof navigator.locks.request === "function")){ msg(c,"Substituição bloqueada: navegador sem Web Locks.","err"); return; }
         const detalhe = substituir.slice(0, 12).join("\n") + (substituir.length > 12 ? "\n..." : "");
         if(!window.confirm("ATENÇÃO: " + substituir.length + " execução(ões) já existem no aparelho e serão SUBSTITUÍDAS:\n" + detalhe + "\n\nConfirma a substituição?")){
           msg(c, "Importação cancelada. Nenhum dado modificado.", "note"); return;
